@@ -2,16 +2,13 @@
 
 package main
 
-// The rootless bootstrap of the opt-in Sileo setting. iDroid carries neither Procursus's
-// bootstrap nor Sileo: the app downloads both from their projects when the user turns the
-// setting on, and this file says which files those are (sileoInputs: where each comes from,
-// its size and its SHA-256) and makes of the two one tar archive of what goes under
-// /private/var/jb, which the app unpacks (SileoBootstrap.java).
+// The rootless bootstrap of the Procursus + Sileo + ElleKit jailbreak. The APK carries
+// none of them: the app downloads them from their projects (sileoInputs: URL, size, SHA-256),
+// and fwprep packs them into a single tar stream for /private/var/jb (SileoBootstrap.java).
 //
-// The archive is the bootstrap's var/jb, then the package's var/jb over it, with the
-// package entered in dpkg's status database and its file list, as dpkg would have left
-// them, and commands for restarting SpringBoard that work in iDroid for a root without
-// idroid-pkgclient (the app replaces them with it when it is there).
+// The archive contains the Procursus bootstrap's var/jb, followed by each .deb package's var/jb
+// over it, with each package recorded in dpkg's status database and info/<pkg>.list, and shims
+// for respring/reboot/launchctl backed by idroid-pkgclient once installed.
 
 import (
 	"archive/tar"
@@ -53,6 +50,12 @@ var sileoInputs = []sileoInput{
 		sha256: "8e3c90e5a7d32f4ca207a0ac30d3cfa8a13dca86a2b4e11cb3f9e5c68d7bc97a",
 		url:    "https://github.com/Sileo/Sileo/releases/download/2.5.1/org.coolstar.sileo_2.5.1_iphoneos-arm64.deb",
 	},
+	{
+		name:   "ellekit_1.2_iphoneos-arm64.deb",
+		size:   331444,
+		sha256: "e21dc91bdc1be193dc915daecfff45256239b4fe583a36861e662ab1f43906dc",
+		url:    "https://ellekit.space/pool/ellekit_1.2_iphoneos-arm64.deb",
+	},
 }
 
 func sileoCmd(args []string) error {
@@ -79,21 +82,39 @@ func sileoCmd(args []string) error {
 	return nil
 }
 
+type debBundle struct {
+	input  sileoInput
+	pkg    string
+	stanza string
+	data   debMember
+}
+
 // sileoTar writes the archive of /private/var/jb made of the downloads in dir. Nothing is
-// written before both files are known to be the ones sileoInputs names.
+// written before all files are verified against inputs.
 func sileoTar(dir string, inputs []sileoInput, w io.Writer) error {
+	if len(inputs) < 2 {
+		return errors.New("fwprep: sileo inputs empty")
+	}
 	for _, in := range inputs {
 		if err := sileoVerify(filepath.Join(dir, in.name), in); err != nil {
 			return err
 		}
 	}
-	control, data, err := debMembers(filepath.Join(dir, inputs[1].name))
-	if err != nil {
-		return err
-	}
-	stanza, err := debControl(control)
-	if err != nil {
-		return err
+	debs := make([]debBundle, 0, len(inputs)-1)
+	for _, in := range inputs[1:] {
+		control, data, err := debMembers(filepath.Join(dir, in.name))
+		if err != nil {
+			return err
+		}
+		stanza, err := debControl(control)
+		if err != nil {
+			return err
+		}
+		pkg, err := debPackageName(stanza)
+		if err != nil {
+			return fmt.Errorf("%s: %w", in.name, err)
+		}
+		debs = append(debs, debBundle{input: in, pkg: pkg, stanza: stanza, data: data})
 	}
 
 	tw := tar.NewWriter(w)
@@ -107,35 +128,40 @@ func sileoTar(dir string, inputs []sileoInput, w io.Writer) error {
 		return err
 	}
 	defer zr.Close()
-	// The package's stanza goes into the bootstrap's status database where the archive has it.
+	// Enter every deb stanza into the bootstrap's status database before unpacking debs.
 	if _, err := copyJB(tw, tar.NewReader(zr), func(name string, body []byte) []byte {
 		if name != "Library/dpkg/status" {
 			return nil
 		}
 		body = holdLaunchctl(body)
-		if bytes.Contains(body, []byte("Package: org.coolstar.sileo\n")) {
-			return body
+		for _, deb := range debs {
+			marker := []byte("Package: " + deb.pkg + "\n")
+			if !bytes.Contains(body, marker) {
+				body = appendStanza(body, deb.stanza)
+			}
 		}
-		return appendStanza(body, stanza)
+		return body
 	}); err != nil {
 		return fmt.Errorf("%s: %w", inputs[0].name, err)
 	}
 
-	dr, err := decompressed(data.name, data.body)
-	if err != nil {
-		return err
-	}
-	files, err := copyJB(tw, tar.NewReader(dr), nil)
-	if err != nil {
-		return fmt.Errorf("%s: %w", inputs[1].name, err)
-	}
-	// dpkg's list of the package's files: paths in the guest, the directories above them too.
-	list := "/var\n/var/jb\n"
-	for _, f := range files {
-		list += "/var/jb/" + f + "\n"
-	}
-	if err := tarFile(tw, "Library/dpkg/info/org.coolstar.sileo.list", 0644, []byte(list)); err != nil {
-		return err
+	for _, deb := range debs {
+		dr, err := decompressed(deb.data.name, deb.data.body)
+		if err != nil {
+			return err
+		}
+		files, err := copyJB(tw, tar.NewReader(dr), nil)
+		if err != nil {
+			return fmt.Errorf("%s: %w", deb.input.name, err)
+		}
+		// dpkg's list of the package's files: paths in the guest, the directories above them too.
+		list := "/var\n/var/jb\n"
+		for _, f := range files {
+			list += "/var/jb/" + f + "\n"
+		}
+		if err := tarFile(tw, "Library/dpkg/info/"+deb.pkg+".list", 0644, []byte(list)); err != nil {
+			return err
+		}
 	}
 	for _, s := range sileoShims {
 		if err := tarFile(tw, s.name, 0755, []byte(s.body)); err != nil {
@@ -324,6 +350,19 @@ func decompressed(name string, body []byte) (io.Reader, error) {
 		return zstd.NewReader(r)
 	}
 	return nil, fmt.Errorf("%s: compression not known", name)
+}
+
+func debPackageName(stanza string) (string, error) {
+	for _, line := range strings.Split(stanza, "\n") {
+		if strings.HasPrefix(line, "Package:") {
+			pkg := strings.TrimSpace(strings.TrimPrefix(line, "Package:"))
+			if pkg == "" || strings.ContainsAny(pkg, "/\\ \t") || strings.Contains(pkg, "..") {
+				return "", fmt.Errorf("invalid package name %q", pkg)
+			}
+			return pkg, nil
+		}
+	}
+	return "", errors.New("control file without Package field")
 }
 
 // debControl is the package's stanza for dpkg's status database: its control file, as installed.

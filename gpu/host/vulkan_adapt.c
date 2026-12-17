@@ -24,11 +24,11 @@
 //   extensions its capabilities need declared, OpTerminateInvocation as OpKill, and workgroup
 //   zero initialization through the native extension or a guarded store and barrier.
 //
-// - shaderInt64 on ARM's driver: Mali-G78's r38p0 does not report it, yet compiles and runs
-//   64-bit integer arithmetic, through 64-bit buffer device addresses too (a compute test of
-//   multiplication, division, remainder, shifts and comparisons on the Exynos 2100 returns what the
-//   CPU computes), and the Pixel 6's r54p3 for the same GPU reports it. It is reported present,
-//   and not asked of the driver at device creation.
+// - shaderInt64 on ARM's driver: Mali-G78's r38p0 and Mali-G720's r44p1 do not report it, yet
+//   compile and run 64-bit integer arithmetic, through 64-bit buffer device addresses too (both
+//   verified with a compute shader on Exynos 2100 and Dimensity 9300), and Pixel's r54p3 reports
+//   it. It is reported present, and not asked of the driver at device creation; Vulkan 1.3 drivers
+//   only take this override without wrapping any 1.3 commands.
 //
 // - VK_EXT_rasterization_order_attachment_access, listed where the driver lists the ARM
 //   extension it was promoted from (the same structures, flags and values) and enabled by that
@@ -1925,13 +1925,19 @@ static int adapted(VkPhysicalDevice pd, Physical** out) {
     return p && p->adapted;
 }
 
-// Mali-G78 r38p0 (Exynos 2100, Vulkan 1.1.213) executes 64-bit integer arithmetic and buffer
-// address math in SPIR-V even though vkGetPhysicalDeviceFeatures leaves shaderInt64 unset.
-// Probing with a compute shader during vkEnumeratePhysicalDevices is impractical because no
-// logical device or queue exists yet, so constrain the override to this verified GPU/driver.
+// Mali-G78 r38p0 (Exynos 2100, Vulkan 1.1.213) and Mali-G720 r44p1 (Dimensity 9300, Vulkan
+// 1.3.247) execute 64-bit integer arithmetic and buffer address math in SPIR-V even though
+// vkGetPhysicalDeviceFeatures leaves shaderInt64 unset. Probing with a compute shader during
+// vkEnumeratePhysicalDevices is impractical because no logical device or queue exists yet, so
+// constrain the override to these verified GPU/driver revisions.
 static int verified_arm_int64_driver(const VkPhysicalDeviceProperties* props) {
-    return props->vendorID == 0x13B5 /* ARM */ && strcmp(props->deviceName, "Mali-G78") == 0 &&
-           props->driverVersion == (38u << 22); /* r38p0 = 159383552 */
+    if (props->vendorID != 0x13B5 /* ARM */) return 0;
+    if (strcmp(props->deviceName, "Mali-G78") == 0 && props->driverVersion == (38u << 22))
+        return 1; /* r38p0 = 159383552 */
+    if (strncmp(props->deviceName, "Mali-G720", 9) == 0 &&
+        props->driverVersion == ((44u << 22) | (1u << 12)))
+        return 1; /* v1.r44p1 = 0x0b001000 */
+    return 0;
 }
 
 // The adapter relies on Vulkan 1.1 core queries. Leave newer APIs and other variants alone.
@@ -1953,7 +1959,7 @@ static Physical* learn_physical(Instance* in, VkPhysicalDevice pd) {
     in->EnumerateDeviceExtensionProperties(pd, NULL, &p->next, p->exts);
     p->adapted = enabled() && adaptable_api(p->api);
     if (p->adapted) __atomic_store_n(&in->has_adapted, 1, __ATOMIC_RELEASE);
-    if (p->adapted && verified_arm_int64_driver(&props)) {
+    if (enabled() && verified_arm_int64_driver(&props)) {
         VkPhysicalDeviceFeatures f;
         PFN_vkGetPhysicalDeviceFeatures get =
             (PFN_vkGetPhysicalDeviceFeatures)in->gipa(in->handle, "vkGetPhysicalDeviceFeatures");
@@ -1992,7 +1998,7 @@ static void VKAPI_CALL GetPhysicalDeviceProperties(VkPhysicalDevice pd,
 }
 
 // Takes the structures of `types` out of the chain at `head`; returns them, in order.
-static int unlink(void* head, const VkStructureType* types, int ntypes, Header** found) {
+static int unlink_chain(void* head, const VkStructureType* types, int ntypes, Header** found) {
     int n = 0;
     Header* prev = head;
     for (Header* h = prev->pNext; h;) {
@@ -2033,7 +2039,7 @@ static void VKAPI_CALL GetPhysicalDeviceProperties2(VkPhysicalDevice pd,
                                            VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_PROPERTIES,
                                            VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_PROPERTIES};
     Header* found[3] = {0};
-    unlink(out, core, 3, found);
+    unlink_chain(out, core, 3, found);
     VkPhysicalDeviceIDProperties id = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ID_PROPERTIES};
     VkPhysicalDeviceSubgroupProperties sg = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SUBGROUP_PROPERTIES};
     VkPhysicalDevicePointClippingProperties pc = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_POINT_CLIPPING_PROPERTIES};
@@ -2155,13 +2161,14 @@ static void VKAPI_CALL GetPhysicalDeviceFeatures2(VkPhysicalDevice pd, VkPhysica
     int a = adapted(pd, &p);
     if (!a) {
         p->instance->GetPhysicalDeviceFeatures2(pd, out);
+        if (p->int64) out->features.shaderInt64 = VK_TRUE;
         return;
     }
     static const VkStructureType core[] = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES,
                                            VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES,
                                            VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES};
     Header* found[3] = {0};
-    unlink(out, core, 3, found);
+    unlink_chain(out, core, 3, found);
     VkPhysicalDevice16BitStorageFeatures s16 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_16BIT_STORAGE_FEATURES};
     VkPhysicalDeviceMultiviewFeatures mv = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MULTIVIEW_FEATURES};
     VkPhysicalDeviceVariablePointersFeatures vp = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VARIABLE_POINTERS_FEATURES};
@@ -2303,7 +2310,7 @@ static void VKAPI_CALL GetPhysicalDeviceFormatProperties2(VkPhysicalDevice pd, V
     int a = adapted(pd, &p);
     static const VkStructureType three[] = {VK_STRUCTURE_TYPE_FORMAT_PROPERTIES_3};
     Header* found[1] = {0};
-    if (a) unlink(out, three, 1, found);
+    if (a) unlink_chain(out, three, 1, found);
     p->instance->GetPhysicalDeviceFormatProperties2(pd, f, out);
     if (found[0]) {
         VkFormatProperties3* v = (void*)found[0];
@@ -2453,13 +2460,68 @@ static void add_name(const char*** names, uint32_t* n, const char* name) {
     (*names)[(*n)++] = name;
 }
 
+typedef struct {
+    Header* orig[64];
+    Header* kept[64];
+    void* saved[64];
+    int nkept;
+    VkPhysicalDeviceFeatures2 features2;
+    VkPhysicalDeviceFeatures features;
+} DeviceChain;
+
+static void build_device_chain(DeviceChain* dc, const VkDeviceCreateInfo* info,
+                               const VkStructureType* strip_types, int nstrip, int strip_int64,
+                               Header** ours, int nours, VkDeviceCreateInfo* c) {
+    dc->nkept = 0;
+    for (Header* h = (Header*)info->pNext; h; h = h->pNext) {
+        int drop = 0;
+        for (int t = 0; t < nstrip; t++)
+            if (h->sType == strip_types[t]) { drop = 1; break; }
+        if (!drop && dc->nkept < 64) {
+            dc->orig[dc->nkept] = h;
+            dc->kept[dc->nkept] = h;
+            dc->nkept++;
+        }
+    }
+    for (int i = 0; i < dc->nkept; i++) dc->saved[i] = dc->orig[i]->pNext;
+    for (int i = 0; i < dc->nkept && strip_int64; i++) {
+        if (dc->kept[i]->sType == VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2) {
+            dc->features2 = *(VkPhysicalDeviceFeatures2*)dc->kept[i];
+            dc->features2.features.shaderInt64 = VK_FALSE;
+            dc->kept[i] = (Header*)&dc->features2;
+        }
+    }
+    if (strip_int64 && info->pEnabledFeatures) {
+        dc->features = *info->pEnabledFeatures;
+        dc->features.shaderInt64 = VK_FALSE;
+        c->pEnabledFeatures = &dc->features;
+    }
+    for (int i = 0; i < dc->nkept; i++)
+        dc->kept[i]->pNext = i + 1 < dc->nkept ? dc->kept[i + 1] : (nours ? ours[0] : NULL);
+    for (int i = 0; i < nours; i++) ours[i]->pNext = i + 1 < nours ? ours[i + 1] : NULL;
+    c->pNext = dc->nkept ? (void*)dc->kept[0] : (nours ? (void*)ours[0] : NULL);
+}
+
+static void restore_device_chain(const DeviceChain* dc) {
+    for (int i = 0; i < dc->nkept; i++) dc->orig[i]->pNext = dc->saved[i];
+}
+
 static VkResult VKAPI_CALL CreateDevice(VkPhysicalDevice pd, const VkDeviceCreateInfo* info,
                                         const VkAllocationCallbacks* alloc, VkDevice* out) {
     Physical* p;
     int a = adapted(pd, &p);
     Instance* in = p->instance;
+    VkDeviceCreateInfo c = *info;
+    DeviceChain dc;
     if (!a) {
-        VkResult r = in->CreateDevice(pd, info, alloc, out);
+        VkResult r;
+        if (p->int64) {
+            build_device_chain(&dc, info, NULL, 0, 1, NULL, 0, &c);
+            r = in->CreateDevice(pd, &c, alloc, out);
+            restore_device_chain(&dc);
+        } else {
+            r = in->CreateDevice(pd, info, alloc, out);
+        }
         if (r == VK_SUCCESS) {
             Device* d = calloc(1, sizeof *d);
             d->handle = *out;
@@ -2469,7 +2531,6 @@ static VkResult VKAPI_CALL CreateDevice(VkPhysicalDevice pd, const VkDeviceCreat
         }
         return r;
     }
-    VkDeviceCreateInfo c = *info;
     // The core structures out; the extension structures they were promoted from in.
     static const VkStructureType core[] = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES,
                                            VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES,
@@ -2588,38 +2649,11 @@ static VkResult VKAPI_CALL CreateDevice(VkPhysicalDevice pd, const VkDeviceCreat
     // caller's are chained through their own pNext, which may still point at a core structure:
     // those are taken out by relinking each structure's pNext to the next kept one, and put back
     // after the call.
-    Header* kept[64];
-    void* saved[64];
-    int nkept = 0;
-    for (Header* h = (Header*)info->pNext; h; h = h->pNext) {
-        int t;
-        for (t = 0; t < 3; t++)
-            if (h->sType == core[t]) break;
-        if (t < 3) continue;
-        if (nkept < 64) kept[nkept++] = h;
-    }
-    for (int i = 0; i < nkept; i++) saved[i] = kept[i]->pNext;
-    // shaderInt64 where it is reported for the driver: not asked of it.
-    VkPhysicalDeviceFeatures2 features2;
-    VkPhysicalDeviceFeatures features;
-    for (int i = 0; i < nkept && p->int64; i++)
-        if (kept[i]->sType == VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2) {
-            features2 = *(VkPhysicalDeviceFeatures2*)kept[i];
-            features2.features.shaderInt64 = VK_FALSE;
-            kept[i] = (Header*)&features2;
-        }
-    if (p->int64 && info->pEnabledFeatures) {
-        features = *info->pEnabledFeatures;
-        features.shaderInt64 = VK_FALSE;
-        c.pEnabledFeatures = &features;
-    }
-    for (int i = 0; i < nkept; i++) kept[i]->pNext = i + 1 < nkept ? kept[i + 1] : (nours ? ours[0] : NULL);
-    for (int i = 0; i < nours; i++) ours[i]->pNext = i + 1 < nours ? ours[i + 1] : NULL;
-    c.pNext = nkept ? (void*)kept[0] : (nours ? (void*)ours[0] : NULL);
+    build_device_chain(&dc, info, core, 3, p->int64, ours, nours, &c);
     c.enabledExtensionCount = nnames;
     c.ppEnabledExtensionNames = names;
     VkResult r = in->CreateDevice(pd, &c, alloc, out);
-    for (int i = 0; i < nkept; i++) kept[i]->pNext = saved[i];
+    restore_device_chain(&dc);
     free(names);
     if (r != VK_SUCCESS) {
         say("vkCreateDevice %d", r);

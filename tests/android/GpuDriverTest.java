@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-package dev.idroid.panel;
+package dev.lyra.panel;
 
 import java.io.File;
 import java.nio.file.Files;
@@ -16,24 +16,27 @@ public class GpuDriverTest {
     private static void checkAttempts() {
         List<Gpu.Driver> system = Arrays.asList(Gpu.Driver.SYSTEM);
         List<Gpu.Driver> bundled = Arrays.asList(Gpu.Driver.TURNIP, Gpu.Driver.SYSTEM, Gpu.Driver.PANVK);
-        // All normal drivers, in the requested order, before any small-floor attempt.
+        // All normal drivers, in the requested order, before any adapted/small-floor attempts.
         List<Gpu.Attempt> phone = Gpu.attempts(Device.PHONE, bundled, true, false);
         checkAttempt(phone.get(0), Gpu.Driver.TURNIP, false, false, Gpu.Probe.YES);
         checkAttempt(phone.get(1), Gpu.Driver.SYSTEM, false, false, Gpu.Probe.YES);
         checkAttempt(phone.get(2), Gpu.Driver.PANVK, false, false, Gpu.Probe.EXPERIMENTAL);
-        checkAttempt(phone.get(3), Gpu.Driver.SYSTEM, true, true, Gpu.Probe.APPS);
-        checkAttempt(phone.get(4), Gpu.Driver.TURNIP, true, false, Gpu.Probe.SERVICES);
-        checkAttempt(phone.get(5), Gpu.Driver.SYSTEM, true, false, Gpu.Probe.SERVICES);
-        checkAttempt(phone.get(6), Gpu.Driver.PANVK, true, false, Gpu.Probe.EXPERIMENTAL);
+        checkAttempt(phone.get(3), Gpu.Driver.SYSTEM, false, true, Gpu.Probe.YES);
+        checkAttempt(phone.get(4), Gpu.Driver.SYSTEM, true, true, Gpu.Probe.APPS);
+        checkAttempt(phone.get(5), Gpu.Driver.TURNIP, true, false, Gpu.Probe.SERVICES);
+        checkAttempt(phone.get(6), Gpu.Driver.SYSTEM, true, false, Gpu.Probe.SERVICES);
+        checkAttempt(phone.get(7), Gpu.Driver.PANVK, true, false, Gpu.Probe.EXPERIMENTAL);
         // A package without the shim retains the wallpaper and camera path.
         List<Gpu.Attempt> bare = Gpu.attempts(Device.PHONE, system, false, false);
         if (bare.size() != 2) throw new AssertionError("unexpected attempt without shim");
         checkAttempt(bare.get(1), Gpu.Driver.SYSTEM, true, false, Gpu.Probe.SERVICES);
         checkAttempt(Gpu.attempts(Device.PHONE, system, true, true).get(0),
                 Gpu.Driver.SYSTEM, false, false, Gpu.Probe.APPS);
+        checkAttempt(Gpu.attempts(Device.PHONE, system, true, true).get(1),
+                Gpu.Driver.SYSTEM, false, true, Gpu.Probe.APPS);
         // Drawing on the CPU is a developer's: no attempt that leaves iOS to it otherwise.
         List<Gpu.Attempt> gpuOnly = Gpu.attempts(Device.PHONE, bundled, true, false, false);
-        if (gpuOnly.size() != 5) throw new AssertionError("attempts without CPU drawing");
+        if (gpuOnly.size() != 6) throw new AssertionError("attempts without CPU drawing");
         for (Gpu.Attempt a : gpuOnly)
             if (a.probe.cpuRendering()) throw new AssertionError(a.name() + " draws on the CPU");
         if (Gpu.attempts(Device.PHONE, bundled, true, false, true).size() != phone.size())
@@ -62,7 +65,11 @@ public class GpuDriverTest {
 
         List<Gpu.Attempt> systemAdapt = Gpu.attempts(Device.PHONE, system, true, false);
         Gpu.promoteRemembered(systemAdapt, Arrays.asList("system", "current", "adapt"), "current");
-        checkAttempt(systemAdapt.get(0), Gpu.Driver.SYSTEM, true, true, Gpu.Probe.APPS);
+        checkAttempt(systemAdapt.get(0), Gpu.Driver.SYSTEM, false, true, Gpu.Probe.YES);
+
+        List<Gpu.Attempt> systemSmallAdapt = Gpu.attempts(Device.PHONE, system, true, false);
+        Gpu.promoteRemembered(systemSmallAdapt, Arrays.asList("system", "current", "small-adapt"), "current");
+        checkAttempt(systemSmallAdapt.get(0), Gpu.Driver.SYSTEM, true, true, Gpu.Probe.APPS);
 
         // Stale stamps or an explicit/preferred driver ahead of the saved one are not overridden.
         List<Gpu.Attempt> stale = Gpu.attempts(Device.PHONE,
@@ -80,6 +87,8 @@ public class GpuDriverTest {
         Gpu.Attempt adaptedAttempt = systemAdapt.get(0);
         if (!Gpu.formatRecord(adaptedAttempt, "current", true).equals("system\ncurrent\nadapt\n"))
             throw new AssertionError("expected persisted adapt mode");
+        if (!Gpu.formatRecord(systemSmallAdapt.get(0), "current", true).equals("system\ncurrent\nsmall-adapt\n"))
+            throw new AssertionError("expected persisted small-adapt mode");
         String afterTimeout = Gpu.formatRecord(adaptedAttempt, "current", false);
         if (!afterTimeout.equals("system\ncurrent\n"))
             throw new AssertionError("timeout must not persist reduced mode: " + afterTimeout);
@@ -100,17 +109,17 @@ public class GpuDriverTest {
         File isp = new File(home, "root/System/Library/MediaCapture/ISP.mediacapture");
         try {
             List<String> expected = new java.util.ArrayList<>(Arrays.asList(
-                    "--gpu", "@dev.idroid.panel.gpu", "--gpu-only", "MercuryPosterExtension",
+                    "--gpu", "@dev.lyra.panel.gpu", "--gpu-only", "MercuryPosterExtension",
                     "--gpu-only", "CollectionsPoster"));
             if (!Gpu.serviceOptions(home, true, true).equals(expected)) throw new AssertionError("no ISP");
-            List<String> noCapture = Arrays.asList("--gpu", "@dev.idroid.panel.gpu",
+            List<String> noCapture = Arrays.asList("--gpu", "@dev.lyra.panel.gpu",
                     "--gpu-not", "cameracaptured");
             if (!Gpu.serviceOptions(home, false, true).equals(noCapture)) throw new AssertionError("no ISP, full");
             Files.createDirectories(isp.getParentFile().toPath());
             Files.createFile(isp.toPath());
             if (!Gpu.serviceOptions(home, true, false).equals(expected)) throw new AssertionError("off, restricted");
             if (!Gpu.serviceOptions(home, false, false).equals(noCapture)) throw new AssertionError("off, full");
-            if (!Gpu.serviceOptions(home, false, true).equals(Arrays.asList("--gpu", "@dev.idroid.panel.gpu")))
+            if (!Gpu.serviceOptions(home, false, true).equals(Arrays.asList("--gpu", "@dev.lyra.panel.gpu")))
                 throw new AssertionError("on again, full");
             expected.addAll(Arrays.asList("--gpu-only", "cameracaptured"));
             if (!Gpu.serviceOptions(home, true, true).equals(expected)) throw new AssertionError("ISP preview");

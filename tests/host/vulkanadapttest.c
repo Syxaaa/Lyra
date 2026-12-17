@@ -265,6 +265,43 @@ static VkResult VKAPI_CALL stub_enum_dev_exts(VkPhysicalDevice pd, const char* l
     *n = 0;
     return VK_SUCCESS;
 }
+static void VKAPI_CALL mali_g720_pd_props(VkPhysicalDevice pd, VkPhysicalDeviceProperties* props) {
+    (void)pd;
+    memset(props, 0, sizeof *props);
+    props->apiVersion = VK_MAKE_API_VERSION(0, 1, 3, 247);
+    props->vendorID = 0x13B5;
+    props->driverVersion = (44u << 22) | (1u << 12);
+    strcpy(props->deviceName, "Mali-G720-Immortalis MC12");
+}
+static void VKAPI_CALL mali_g720_features(VkPhysicalDevice pd, VkPhysicalDeviceFeatures* f) {
+    (void)pd;
+    memset(f, 0, sizeof *f);
+}
+static void VKAPI_CALL mali_g720_features2(VkPhysicalDevice pd, VkPhysicalDeviceFeatures2* f) {
+    (void)pd;
+    memset(&f->features, 0, sizeof f->features);
+}
+static PFN_vkVoidFunction VKAPI_CALL mali_gipa(VkInstance inst, const char* name) {
+    (void)inst;
+    if (!strcmp(name, "vkGetPhysicalDeviceFeatures")) return (PFN_vkVoidFunction)mali_g720_features;
+    return dummy_next_fn;
+}
+static int seen_create_calls;
+static VkBool32 seen_enabled_int64, seen_chain_int64, seen_chain_v12_bda;
+static VkResult VKAPI_CALL mali_create_device(VkPhysicalDevice pd, const VkDeviceCreateInfo* info,
+                                              const VkAllocationCallbacks* alloc, VkDevice* out) {
+    (void)pd;
+    (void)alloc;
+    seen_create_calls++;
+    seen_enabled_int64 = info->pEnabledFeatures ? info->pEnabledFeatures->shaderInt64 : 99;
+    const VkPhysicalDeviceFeatures2* f2 = find_in_chain(info->pNext, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2);
+    seen_chain_int64 = f2 ? f2->features.shaderInt64 : 99;
+    const VkPhysicalDeviceVulkan12Features* v12 =
+        find_in_chain(info->pNext, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES);
+    seen_chain_v12_bda = v12 ? v12->bufferDeviceAddress : 99;
+    *out = (VkDevice)(uintptr_t)0x4001;
+    return VK_SUCCESS;
+}
 
 int main(void) {
     repeated_draws();
@@ -339,6 +376,12 @@ int main(void) {
     VkPhysicalDeviceProperties ok_mali = {.vendorID = 0x13B5, .driverVersion = 38u << 22};
     strcpy(ok_mali.deviceName, "Mali-G78");
     assert(verified_arm_int64_driver(&ok_mali) == 1);
+    VkPhysicalDeviceProperties ok_g720 = {.vendorID = 0x13B5, .driverVersion = (44u << 22) | (1u << 12)};
+    strcpy(ok_g720.deviceName, "Mali-G720-Immortalis MC12");
+    assert(verified_arm_int64_driver(&ok_g720) == 1);
+    VkPhysicalDeviceProperties bad_g720 = {.vendorID = 0x13B5, .driverVersion = 44u << 22};
+    strcpy(bad_g720.deviceName, "Mali-G720");
+    assert(verified_arm_int64_driver(&bad_g720) == 0);
     VkPhysicalDeviceProperties other_gpu = ok_mali;
     strcpy(other_gpu.deviceName, "Mali-G77");
     assert(verified_arm_int64_driver(&other_gpu) == 0);
@@ -508,7 +551,79 @@ int main(void) {
         map_take(&instances, H(adapted_in->handle));
         free(unadapted);
         free(adapted_in);
+
+        // Unadapted Vulkan 1.3 Mali-G720 r44p1: expose shaderInt64 without adapting device calls,
+        // and strip shaderInt64 on vkCreateDevice without dropping sibling pNext feature structs.
+        next_gipa = mali_gipa;
+        Instance* mali_in = calloc(1, sizeof *mali_in);
+        mali_in->handle = (VkInstance)(uintptr_t)0x3004;
+        mali_in->gipa = mali_gipa;
+        mali_in->has_adapted = -1;
+        mali_in->EnumeratePhysicalDevices = stub_enum_pd;
+        mali_in->GetPhysicalDeviceProperties = mali_g720_pd_props;
+        mali_in->GetPhysicalDeviceFeatures2 = mali_g720_features2;
+        mali_in->EnumerateDeviceExtensionProperties = stub_enum_dev_exts;
+        mali_in->CreateDevice = mali_create_device;
+        map_put(&instances, H(mali_in->handle), mali_in);
+
+        uint32_t pd_n = 1;
+        VkPhysicalDevice mali_pd = VK_NULL_HANDLE;
+        assert(EnumeratePhysicalDevices(mali_in->handle, &pd_n, &mali_pd) == VK_SUCCESS);
+        assert(pd_n == 1 && mali_pd != VK_NULL_HANDLE);
+        Physical* mp = NULL;
+        assert(adapted(mali_pd, &mp) == 0);
+        assert(mp != NULL && mp->adapted == 0 && mp->int64 == 1);
+
+        VkPhysicalDeviceFeatures f1 = {0};
+        GetPhysicalDeviceFeatures(mali_pd, &f1);
+        assert(f1.shaderInt64 == VK_TRUE);
+
+        VkPhysicalDeviceVulkan12Features qv12 = {
+            .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES,
+        };
+        VkPhysicalDeviceFeatures2 qf2 = {
+            .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2,
+            .pNext = &qv12,
+        };
+        GetPhysicalDeviceFeatures2(mali_pd, &qf2);
+        assert(qf2.features.shaderInt64 == VK_TRUE);
+
+        VkPhysicalDeviceVulkan12Features ev12 = {
+            .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES,
+            .bufferDeviceAddress = VK_TRUE,
+        };
+        VkPhysicalDeviceFeatures2 ef2 = {
+            .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2,
+            .pNext = &ev12,
+            .features = {.shaderInt64 = VK_TRUE},
+        };
+        VkPhysicalDeviceFeatures enabled_f = {.shaderInt64 = VK_TRUE};
+        VkDeviceCreateInfo dci = {
+            .sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,
+            .pNext = &ef2,
+            .pEnabledFeatures = &enabled_f,
+        };
+        VkDevice mali_dev = VK_NULL_HANDLE;
+        seen_create_calls = 0;
+        assert(CreateDevice(mali_pd, &dci, NULL, &mali_dev) == VK_SUCCESS);
+        assert(seen_create_calls == 1 && mali_dev != VK_NULL_HANDLE);
+        assert(seen_enabled_int64 == VK_FALSE);
+        assert(seen_chain_int64 == VK_FALSE);
+        assert(seen_chain_v12_bda == VK_TRUE);
+        // Caller's structs and pNext chain remain untouched after CreateDevice returns.
+        assert(enabled_f.shaderInt64 == VK_TRUE);
+        assert(ef2.features.shaderInt64 == VK_TRUE && ef2.pNext == &ev12);
+        assert(GetInstanceProcAddr(mali_in->handle, "vkQueueSubmit2") == dummy_next_fn);
+        assert(__atomic_load_n(&mali_in->has_adapted, __ATOMIC_RELAXED) == 0);
+
+        Device* md = map_take(&devices, H(mali_dev));
+        free(md);
+        Physical* taken_mp = map_take(&physicals, H(mali_pd));
+        free(taken_mp->exts);
+        free(taken_mp);
+        map_take(&instances, H(mali_in->handle));
+        free(mali_in);
         next_gipa = saved_gipa;
-        puts("Vulkan adapter: GetInstanceProcAddr device wrapper gating passed");
+        puts("Vulkan adapter: GetInstanceProcAddr & Mali-G720 int64 gating passed");
     }
 }

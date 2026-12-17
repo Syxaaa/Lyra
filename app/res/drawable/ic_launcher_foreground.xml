@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Written by tools/gen_logo.py: the picture the boot animation ends on, in its colours. -->
+<!-- Written by tools/gen_logo.py: the Lyra constellation emblem, in its colours. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
@@ -10,15 +10,10 @@
         android:translateY="63.12"
         android:scaleX="0.24"
         android:scaleY="0.24">
-        <path android:strokeColor="#3DDC84" android:strokeWidth="8.4" android:strokeLineCap="round" android:pathData="M-40,-119L-56.4,-149.9M40,-119L56.4,-149.9" />
-        <path android:fillColor="#3DDC84" android:pathData="M-84,-52A84,84 0 0 1 84,-52Z" />
-        <path android:fillColor="#F5F5F7" android:pathData="M-45.8,-90A8.8,8.8 0 1 0 -28.2,-90A8.8,8.8 0 1 0 -45.8,-90ZM28.2,-90A8.8,8.8 0 1 0 45.8,-90A8.8,8.8 0 1 0 28.2,-90Z" />
-        <path android:fillColor="#3DDC84" android:pathData="M-84,-44L84,-44L84,40A34,34 0 0 1 50,74L-50,74A34,34 0 0 1 -84,40Z" />
-        <path android:fillColor="#3DDC84" android:pathData="M-116,-32A12,12 0 0 1 -92,-32L-92,28A12,12 0 0 1 -116,28ZM92,-32A12,12 0 0 1 116,-32L116,28A12,12 0 0 1 92,28Z" />
-        <group android:translateX="0" android:translateY="22" android:scaleX="0.47" android:scaleY="0.47">
-            <path android:fillColor="#F5F5F7" android:pathData="M0,-58C14,-58 22,-84 48,-84C80,-84 100,-52 100,-10C100,38 72,96 40,96C26,96 14,88 0,88C-14,88 -26,96 -40,96C-64.58,96 -86.79,61.79 -95.78,24.17A38,38 0 0 0 -96.08,-40.36C-88.78,-66.48 -71.68,-84 -48,-84C-22,-84 -14,-58 0,-58Z" />
-            <path android:fillColor="#F5F5F7" android:pathData="M-4,-52C-5,-80 -11,-98 -21,-110L-10,-117C0,-100 5,-80 5,-52Z" />
-            <path android:fillColor="#F5F5F7" android:pathData="M-1,-86C8,-106 32,-117 50,-113C43,-96 23,-80 -1,-86Z" />
-        </group>
+        <path android:strokeColor="#3DDC84" android:strokeWidth="10.5" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M57.87,-112.07A94,94 0 0 1 29.05,51.4M-57.87,36.07A94,94 0 0 1 -29.05,-127.4" />
+        <path android:strokeColor="#3DDC84" android:strokeWidth="11" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M-42,-74C-60,-52 -62,-16 -52,6C-42,28 -22,36 0,36C22,36 42,28 52,6C62,-16 60,-52 42,-74" />
+        <path android:strokeColor="#86EFAC" android:strokeWidth="5" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M-40,-60Q0,-52 40,-60M-20,-56L-20,14M0,-55L0,18M20,-56L20,14M-26,14Q0,24 26,14" />
+        <path android:fillColor="#F5F5F7" android:pathData="M-46.2,-74A6.2,6.2 0 1 0 -33.8,-74A6.2,6.2 0 1 0 -46.2,-74ZM33.8,-74A6.2,6.2 0 1 0 46.2,-74A6.2,6.2 0 1 0 33.8,-74ZM-27.2,-2A5.2,5.2 0 1 0 -16.8,-2A5.2,5.2 0 1 0 -27.2,-2ZM16.8,-2A5.2,5.2 0 1 0 27.2,-2A5.2,5.2 0 1 0 16.8,-2Z" />
+        <path android:fillColor="#F5F5F7" android:pathData="M0,-130L5,-111L24,-106L5,-101L0,-82L-5,-101L-24,-106L-5,-111Z" />
     </group>
 </vector>

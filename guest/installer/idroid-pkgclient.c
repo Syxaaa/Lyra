@@ -104,23 +104,21 @@ static void kill_userspace_as_root(void) {
   free(pids);
 }
 
+static int is_direct_reboot_launchctl(int argc, char **argv) {
+  if (argc >= 2 && strcmp(argv[1], "reboot") == 0) return 1;
+  if (argc >= 3 && (strcmp(argv[1], "kickstart") == 0 || strcmp(argv[1], "stop") == 0)) {
+    for (int i = 2; i < argc; ++i) {
+      if (strcasestr(argv[i], "SpringBoard") != NULL) return 1;
+    }
+  }
+  return 0;
+}
+
 static int run_direct_reboot_as_root(const char *self_real, int argc, char **argv) {
   const char *base = strrchr(self_real, '/');
   base = base ? base + 1 : self_real;
-  if (strcmp(base, "launchctl") == 0) {
-    if (argc >= 2 && strcmp(argv[1], "reboot") == 0) {
-      kill_userspace_as_root();
-      return 0;
-    }
-    if (argc >= 3 && (strcmp(argv[1], "kickstart") == 0 || strcmp(argv[1], "stop") == 0)) {
-      for (int i = 2; i < argc; ++i) {
-        if (strcasestr(argv[i], "SpringBoard") != NULL) {
-          kill_userspace_as_root();
-          return 0;
-        }
-      }
-    }
-    return 0;
+  if (strcmp(base, "launchctl") == 0 && !is_direct_reboot_launchctl(argc, argv)) {
+    return -1;
   }
   kill_userspace_as_root();
   return 0;
@@ -177,7 +175,8 @@ int main(int argc, char **argv) {
     return 1;
   }
   if (auth == 2 && direct_helper) {
-    return run_direct_reboot_as_root(self_real, argc, argv);
+    int direct = run_direct_reboot_as_root(self_real, argc, argv);
+    if (direct >= 0) return direct;
   }
 
   uint32_t send_argc = direct_helper ? (uint32_t)argc : (uint32_t)(argc > 0 ? argc - 1 : 0);

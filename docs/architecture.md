@@ -177,12 +177,13 @@ benchmarking, and [docs/gpu/README.md](gpu/README.md) for driver workaround deep
 
 ## The Android app (`app/`)
 
-`app/` (package `dev.idroid.panel`, plain Java + JNI, built without Gradle via
+`app/` (package `dev.lyra.panel`, plain Java + JNI, built without Gradle via
 `scripts/build-apk.sh`):
 
 - **Display & input (`PanelView.java`, `DisplayLink.java`, `PanelLink.java`, `OrientationLockSync.java`).** Shows the
   panel full-screen under Android's hidden system bars and around camera cutouts (sized as
-  large as fits when aspect ratios differ). There are no on-screen hardware buttons:
+  large as fits when aspect ratios differ; includes `420 pt` `1260×2802@3` native support for
+  `1260×2800` 1.5K panels). There are no on-screen hardware buttons:
   Android's volume keys map to iOS's volume keys, Android's ringer mode is the position of
   iOS's ring/silent switch (silent or vibrate is silent), Android's auto-rotate lock and
   iOS's Control Center orientation lock stay synchronized through `idroid-installd`
@@ -217,7 +218,7 @@ benchmarking, and [docs/gpu/README.md](gpu/README.md) for driver workaround deep
   held (from gravity, sent when it changes), from which `locationd` tells `backboardd` how
   to turn the screen. `locationd` is enabled again for this (on a phone only: a watch's
   registry has no motion services).
-- **Location (`LocationLink.java`).** While iDroid is in front on an iPhone or iPad, Android's
+- **Location (`LocationLink.java`).** While Lyra is in front on an iPhone or iPad, Android's
   fused (or GPS and network) provider's fixes go over the battery link, each with the time
   Android made it. `ikernel` keeps the latest in the shared arena and serves it as
   `net.idroid.location` only to a program signed with `dev.idroid.location.read`:
@@ -235,24 +236,29 @@ benchmarking, and [docs/gpu/README.md](gpu/README.md) for driver workaround deep
   driver opens `/dev/idroid-haptic` while iOS runs that device, and `ikernel` connects it to
   the app's `haptic.sock`. `HapticDetector` finds the taps and the vibrations in the
   waveform, and `Haptics` plays them on the device's motor. Taps can use OPPO's linear motor
-  effects or RichTap on devices without Android click and tick primitives. Sustained vibrations
-  use Android's vibrator. iOS's haptic server starts once
-  `AHSFirmwareReadyNotifier` is in the IOKit registry (`add_haptics` in `kernel/iokit.cpp`).
+  effects or RichTap (including `getDeclaredMethod` / `RichTapVibrationEffect.checkIfRichTapSupport()`
+  fallback for OriginOS 7 where `HapticPlayer.getMajorVersion()` is private) on devices without
+  Android click and tick primitives. Sustained vibrations use Android's vibrator. iOS's haptic server
+  starts once `AHSFirmwareReadyNotifier` is in the IOKit registry (`add_haptics` in `kernel/iokit.cpp`).
 - **Battery (`BatteryLink.java`).** Sends Android's battery readings over an app-private Unix
   socket. The kernel checks the peer UID and waits up to two seconds for a valid initial report
   when the app configures the socket. IOKit reads one report per request and notifies clients
   with active registrations when the gauge changes.
 - **Boot screen & icon (`BootAnimation.java`, `tools/gen_logo.py`).** While iOS has no frame
-  yet, displays the iDroid logo (an Android robot with an apple on its belly).
-  `BootAnimation.java` animates the robot tipping its head open and the apple hopping in,
+  yet, displays the Lyra orbital harp and Vega star emblem (`assets/lyra-logo.svg`).
+  `BootAnimation.java` animates the orbital arcs, lyre strings, and constellation nodes,
   currently disabled (`PanelView.ANIMATE`) so 60 FPS redraws do not compete for CPU during
   iOS boot. `tools/gen_logo.py` generates the launcher icon vectors and
-  `assets/idroid-logo.svg`.
-- **IPA installer (`InstallActivity.java`, `Installer.java`, `guest/installer/`).** Sharing
-  or opening an `.ipa` with iDroid ("Install in iOS") unpacks the `.app` into an inbox in
+  `assets/lyra-logo.svg` / `assets/lyra-boot.svg`.
+- **IPA & jailbreak installer (`InstallActivity.java`, `Installer.java`, `guest/installer/`).** Sharing
+  or opening an `.ipa` with Lyra ("Install in iOS") unpacks the `.app` into an inbox in
   the root; the guest daemon `dev.idroid.installd` (`guest/installer/idroid-installd.m`)
   creates its containers, moves it in, and triggers an app database rebuild so it appears on
   the last Home Screen page. Only unencrypted apps run (App Store downloads are encrypted).
+  When the rootless jailbreak is enabled (`--sileo` / `--tweaks`, on by default for phones with
+  Procursus + Sileo + ElleKit), `idroid-installd` also signs `/private/var/jb` Mach-Os, executes
+  `/private/var/jb/etc/rc.d/*` (skipping `ellekit-loader`), supervises `/private/var/jb/Library/LaunchDaemons/*.plist`,
+  and handles `launchctl` requests over `/private/var/idroid/pkgd.sock`.
 
 ## Guest networking
 
@@ -371,7 +377,7 @@ and malformed names. A standalone guest does not run the system daemons.
 | `guest/clipboard/` | on-demand plain-text clipboard helper between Android and iOS |
 | `guest/location/` | location daemon: the host's fixes to `locationd` as a simulated location (`scripts/build-location.sh`) |
 | `gpu/` | hardware rendering: `gpu-host`, patches to `reims-vgpu` and `metal2vulkan`, Metal bundle compat stubs, device records, tests & perf scripts ([gpu/README.md](../gpu/README.md)) |
-| `app/` | the Android app (`dev.idroid.panel`, plain Java + JNI) |
+| `app/` | the Android app (`dev.lyra.panel`, plain Java + JNI) |
 | `scripts/` | build, run, boot, demo, test, and symbolication scripts; `device.sh` defines `IDROID_TARGET` (`shell`, `app` or `local`) |
 | `tests/guest/` | self-checking test programs that run as iOS processes (built with the iOS SDK, `arm64e`) |
 | `tests/host/` | tests of `ikernel`'s own parts, run on the device |

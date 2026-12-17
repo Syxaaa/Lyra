@@ -56,7 +56,9 @@ Besides the device and build requirements ([README.md](../README.md),
 - a device whose Vulkan driver metal2vulkan's runtime accepts (it checks a floor of
   features as it starts). Tested on Adreno 840 (Qualcomm's driver, Vulkan 1.4.295,
   Android 16), ARM Mali-G715 (Google Pixel 9a / Tensor G4, driver `v1.r54p3`, Vulkan
-  1.4.343), and ARM Mali-G2 Ultra NX MC12 (MediaTek MT6995 / Dimensity 9600 Pro, driver
+  1.4.343), ARM Mali-G720-Immortalis MC12 (MediaTek Dimensity 9300 / Vivo X100 Pro,
+  driver `v1.r44p1`, Vulkan 1.3.247 via `vulkan_adapt.c` `shaderInt64` pass-through),
+  and ARM Mali-G2 Ultra NX MC12 (MediaTek MT6995 / Dimensity 9600 Pro, driver
   `v1.r56p0`, Android 17). A watch's system draws with less: where no driver's device is
   over the floor, the app starts its host once more under the small floor
   (`M2V_SMALL_FLOOR`; floor.rs, `small`: `shaderOutputLayer` not required, compute
@@ -144,10 +146,12 @@ scripts/gpu-sources.sh reims-vgpu metal2vulkan libadrenotools
 scripts/build-gpu.sh lib bundle host shim
 ```
 
-For a phone, setup and boot try each driver at the normal floor first (unless
-`files/gpu-driver` remembers an earlier `adapt` or `small` winner for the current package
-and system build). If none qualifies, the app retries the system driver with
-`M2V_SMALL_FLOOR=1` and `gpu-host --adapt`. On success it passes `--gpu-not backboardd` to ikernel.
+For a phone, setup and boot try each driver natively first (unless
+`files/gpu-driver` remembers an earlier `adapt`, `small-adapt`, or `small` winner for the
+current package and system build). If the system driver needs unblocking or adaptation, the
+app tries `gpu-host --adapt` on the full floor first (which enables `shaderInt64` on verified
+Vulkan 1.3 Mali-G720 `v1.r44p1` drivers without 1.1→1.3 command translation or the 60 Hz cap),
+and only falls back to `M2V_SMALL_FLOOR=1` (`small-adapt`, `--gpu-not backboardd`) if needed.
 The CPU compositor needs the same standard-gamut PNG snapshots in this mode
 as in services-only mode.
 
@@ -168,7 +172,7 @@ scripts/build-apk.sh            # the app (its package carries the display's rel
 export ANDROID_SERIAL=...       # the phone
 adb install -r build/apk/idroid.apk
 scripts/boot-gpu.sh             # scripts/boot-gpu.sh stop
-adb shell am start -n dev.idroid.panel/.MainActivity
+adb shell am start -n dev.lyra.panel/.MainActivity
 ```
 
 `boot-gpu.sh` expects the device as `scripts/boot.sh` leaves it (the root file system in
@@ -235,7 +239,7 @@ Keep the diagnostic window short, then remove the option so the next host boot
 is back to its defaults. For the app (its `files/` directory):
 
 ```sh
-adb shell -T "run-as dev.idroid.panel sh" <<'EOF'
+adb shell -T "run-as dev.lyra.panel sh" <<'EOF'
 set -e
 if [ -e files/gpu-host.args.before ]; then
   echo 'files/gpu-host.args.before already exists; restore it first' >&2
@@ -252,8 +256,8 @@ EOF
 #  - blanking or backgrounding: the app hides its display; the requests record
 #    state=none (an explicit clear is surface 0 with result 0; a hidden-display
 #    fallback reports IOReturn 0xe00002c7 for an individual present, or swap 0x2).
-adb shell run-as dev.idroid.panel cat files/gpu-host.log > gpu-host-trace.log
-adb shell "run-as dev.idroid.panel sh -c 'if [ -e files/gpu-host.args.before ]; then mv files/gpu-host.args.before files/gpu-host.args; else rm -f files/gpu-host.args; fi'"
+adb shell run-as dev.lyra.panel cat files/gpu-host.log > gpu-host-trace.log
+adb shell "run-as dev.lyra.panel sh -c 'if [ -e files/gpu-host.args.before ]; then mv files/gpu-host.args.before files/gpu-host.args; else rm -f files/gpu-host.args; fi'"
 ```
 
 For a development boot, use `HOST_FLAGS='--trace-frames -v' scripts/boot-gpu.sh`
@@ -431,7 +435,7 @@ one per line, which replaces the host's `-v` for that boot.
 - `adb shell kill -USR1 $(adb shell cat /data/local/tmp/idroid-gpu/host.pid)`: the host's
   rings, queues, each buffer's operations, the display's events and the surfaces, into
   `host.log`. `-USR2`: every thread's frames; one at a time (sampled every 130 ms, it
-  ended the host once). The app's host: `adb shell run-as dev.idroid.panel sh -c 'kill
+  ended the host once). The app's host: `adb shell run-as dev.lyra.panel sh -c 'kill
   -USR1 $(pidof libgpuhost.so)'`, into `files/gpu-host.log`.
 - `adb shell kill -30 PID`: a guest process's threads, into `boot.log`
   ([docs/development.md](../docs/development.md)); the app's, as the app's user, into

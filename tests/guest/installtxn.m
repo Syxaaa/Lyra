@@ -12,6 +12,7 @@ static BOOL testMove(NSString *src, NSString *dst) {
 }
 #define moveAside testMove
 #import "../../guest/installer/jb_sync.h"
+#import "../../guest/installer/jb_daemons.h"
 #undef moveAside
 #include <assert.h>
 
@@ -388,6 +389,145 @@ static void exerciseJBSync(void) {
   assert([fm removeItemAtPath:root error:nil]);
 }
 
+static void writeExecutable(NSString *path, NSString *body) {
+  assert([body writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:nil]);
+  assert(chmod(path.fileSystemRepresentation, 0755) == 0);
+}
+
+static void exerciseJBDaemons(void) {
+  assert(!jbShouldRunRcScript(nil));
+  assert(!jbShouldRunRcScript(@""));
+  assert(!jbShouldRunRcScript(@".hidden"));
+  assert(!jbShouldRunRcScript(@"backup~"));
+  assert(!jbShouldRunRcScript(@"ellekit-loader"));
+  assert(jbShouldRunRcScript(@"01-first"));
+
+  assert([jbNormalizeDaemonTarget(@"system/com.example.test") isEqualToString:@"com.example.test"]);
+  assert([jbNormalizeDaemonTarget(@"gui/501/com.example.gui") isEqualToString:@"com.example.gui"]);
+  assert([jbNormalizeDaemonTarget(@"com.example.bare") isEqualToString:@"com.example.bare"]);
+
+  NSFileManager *fm = NSFileManager.defaultManager;
+  NSString *root = at(NSTemporaryDirectory(), NSUUID.UUID.UUIDString);
+  NSString *rcDir = at(root, @"rc.d");
+  NSString *ldDir = at(root, @"LaunchDaemons");
+  NSString *rcLog = at(root, @"rc.log");
+  NSString *daemonOut = at(root, @"daemon.out");
+  NSString *crashMarker = at(root, @"crash.log");
+  makeDir(rcDir);
+  makeDir(ldDir);
+
+  assert(jbSafeModeActiveWithMarkers(YES, NO, @[]));
+  assert(jbSafeModeActiveWithMarkers(YES, YES, @[rcDir]));
+  assert(!jbSafeModeActiveWithMarkers(YES, YES, @[]));
+  assert(!jbSafeModeActiveWithMarkers(NO, NO, @[]));
+
+  // rc.d scripts execute sorted; ellekit-loader and non-executable files are skipped.
+  writeExecutable(at(rcDir, @"01-first"),
+                  [NSString stringWithFormat:@"#!/bin/sh\necho first >> '%@'\n", rcLog]);
+  writeExecutable(at(rcDir, @"02-second"),
+                  [NSString stringWithFormat:@"#!/bin/sh\necho second >> '%@'\n", rcLog]);
+  writeExecutable(at(rcDir, @"ellekit-loader"),
+                  [NSString stringWithFormat:@"#!/bin/sh\necho ellekit >> '%@'\n", rcLog]);
+  assert([[NSString stringWithFormat:@"#!/bin/sh\necho noexec >> '%@'\n", rcLog]
+      writeToFile:at(rcDir, @"03-noexec") atomically:YES encoding:NSUTF8StringEncoding error:nil]);
+  assert(chmod(at(rcDir, @"03-noexec").fileSystemRepresentation, 0644) == 0);
+
+  NSUInteger ran = jbRunStartupScripts(rcDir, nil, nil, 5);
+  assert(ran == 2);
+  NSString *rcGot = [NSString stringWithContentsOfFile:rcLog encoding:NSUTF8StringEncoding error:nil];
+  assert([rcGot isEqualToString:@"first\nsecond\n"]);
+
+  // LaunchDaemon plist parsing: ProgramArguments, Program+KeepAlive dict, Disabled, invalid.
+  NSDictionary *invalidDict = @{@"RunAtLoad": @YES};
+  assert([NSPropertyListSerialization dataWithPropertyList:invalidDict
+                                                    format:NSPropertyListXMLFormat_v1_0
+                                                   options:0
+                                                     error:nil]);
+  NSString *invalidPath = at(ldDir, @"invalid.plist");
+  assert([invalidDict writeToFile:invalidPath atomically:YES]);
+  assert(jbParseLaunchDaemonPlist(invalidPath, nil) == nil);
+  assert([fm removeItemAtPath:invalidPath error:nil]);
+
+  NSDictionary *disabledPlist = @{
+      @"Label": @"dev.lyra.test.disabled",
+      @"ProgramArguments": @[@"/bin/sh", @"-c", @"sleep 30"],
+      @"RunAtLoad": @YES,
+      @"Disabled": @YES,
+  };
+  assert([disabledPlist writeToFile:at(ldDir, @"dev.lyra.test.disabled.plist") atomically:YES]);
+
+  NSDictionary *keepCrashPlist = @{
+      @"Label": @"dev.lyra.test.crash",
+      @"Program": @"/bin/sh",
+      @"ProgramArguments": @[@"/bin/sh", @"-c",
+          [NSString stringWithFormat:@"echo run >> '%@'; exit 1", crashMarker]],
+      @"KeepAlive": @{@"SuccessfulExit": @NO},
+      @"ThrottleInterval": @1,
+  };
+  assert([keepCrashPlist writeToFile:at(ldDir, @"dev.lyra.test.crash.plist") atomically:YES]);
+  JBLaunchDaemonSpec *parsedCrash = jbParseLaunchDaemonPlist(at(ldDir, @"dev.lyra.test.crash.plist"), nil);
+  assert(parsedCrash && !parsedCrash.runAtLoad && !parsedCrash.keepAlive && parsedCrash.keepAliveOnCrash);
+  assert(parsedCrash.throttleSeconds == 1);
+
+  NSDictionary *workerPlist = @{
+      @"Label": @"dev.lyra.test.worker",
+      @"ProgramArguments": @[@"/bin/sh", @"-c", @"echo \"$LYRA_TAG\"; exec sleep 30"],
+      @"RunAtLoad": @YES,
+      @"KeepAlive": @YES,
+      @"StandardOutPath": daemonOut,
+      @"WorkingDirectory": root,
+      @"EnvironmentVariables": @{@"LYRA_TAG": @"boot-ok"},
+  };
+  NSString *workerPath = at(ldDir, @"dev.lyra.test.worker.plist");
+  assert([workerPlist writeToFile:workerPath atomically:YES]);
+
+  JBLaunchDaemonManager *mgr = [[JBLaunchDaemonManager alloc] initWithDaemonsDir:ldDir signBlock:nil];
+  [mgr loadBootDaemons:NO];
+
+  // Give child a moment to emit LYRA_TAG before checking list/unload.
+  NSString *workerOut = nil;
+  for (int i = 0; i < 40; ++i) {
+    workerOut = [NSString stringWithContentsOfFile:daemonOut encoding:NSUTF8StringEncoding error:nil];
+    if ([workerOut containsString:@"boot-ok"]) break;
+    usleep(25000);
+  }
+  assert([workerOut containsString:@"boot-ok"]);
+
+  BOOL found = NO;
+  NSString *listAll = [mgr listOutputForTarget:nil found:&found];
+  assert(found && [listAll containsString:@"dev.lyra.test.worker"] &&
+         [listAll containsString:@"dev.lyra.test.disabled"]);
+  NSString *workerInfo = [mgr listOutputForTarget:@"system/dev.lyra.test.worker" found:&found];
+  assert(found && ![workerInfo containsString:@"\"PID\" = 0;"]);
+
+  // Kickstart -k restarts running worker with a fresh PID; unload terminates it cleanly.
+  NSString *err = nil;
+  assert([mgr kickstartTarget:@"system/dev.lyra.test.worker" killFirst:YES error:&err]);
+  NSString *workerInfo2 = [mgr listOutputForTarget:@"dev.lyra.test.worker" found:&found];
+  assert(found && ![workerInfo2 isEqualToString:workerInfo]);
+  assert([mgr unloadTarget:workerPath error:&err]);
+  NSString *afterUnload = [mgr listOutputForTarget:@"dev.lyra.test.worker" found:&found];
+  assert(found && [afterUnload containsString:@"\"PID\" = 0;"]);
+
+  // Manual load -w starts disabled job; crash job with SuccessfulExit=NO restarts after backoff.
+  assert([mgr loadPath:at(ldDir, @"dev.lyra.test.disabled.plist") persistEnable:YES error:&err]);
+  NSString *enabledInfo = [mgr listOutputForTarget:@"dev.lyra.test.disabled" found:&found];
+  assert(found && ![enabledInfo containsString:@"\"PID\" = 0;"]);
+  assert([mgr startTarget:@"dev.lyra.test.crash" error:&err]);
+  sleep(2);
+  [mgr reapAndSupervise];
+  NSString *crashLog = nil;
+  for (int i = 0; i < 40; ++i) {
+    crashLog = [NSString stringWithContentsOfFile:crashMarker encoding:NSUTF8StringEncoding error:nil];
+    if (crashLog && [crashLog componentsSeparatedByString:@"run"].count >= 3) break;
+    usleep(25000);
+  }
+  assert(crashLog && [crashLog componentsSeparatedByString:@"run"].count >= 3);
+
+  [mgr stopAll];
+  assert([fm removeItemAtPath:root error:nil]);
+}
+
 int main(void) {
   @autoreleasepool {
     NSString *root = at(NSTemporaryDirectory(),NSUUID.UUID.UUIDString);
@@ -402,7 +542,8 @@ int main(void) {
     for (int i=0;i<=9;i++) { exercise(i,NO); exercise(i,YES); }
     assert(!appName(@"../escape.app") && !appName(@"/foo.app") && !appName(@".app"));
     exerciseJBSync();
-    puts("20 install cases, JB app sync rollback/scan checks, plus isolated inbox state passed");
+    exerciseJBDaemons();
+    puts("20 install cases, JB app sync rollback/scan checks, JB daemon supervision, plus isolated inbox state passed");
     puts("done");
   }
   return 0;

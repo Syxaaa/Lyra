@@ -9,6 +9,6 @@
     <string name="phone_pixel_perfect">Попиксельный экран</string>
     <string name="phone_pixel_perfect_detail">Центрирует экран iPhone 1:1 с чёрными полосами, когда помещается. Масштабирует вниз для меньших окон.</string>
     <string name="phone_points">%1$d pt в ширину · меньше точек — крупнее интерфейс</string>
-    <string name="phone_next_boot">Сохранено. Принудительно остановите iDroid в настройках приложения Android и откройте снова для применения. По умолчанию 390 pt при 3×.</string>
+    <string name="phone_next_boot">Сохранено. Принудительно остановите Lyra в настройках приложения Android и откройте снова для применения. По умолчанию 390 pt при 3×.</string>
     <string name="phone_quality_auto">Авто · 2× при включённом режиме энергосбережения Android при загрузке, иначе 3×</string>
 </resources>

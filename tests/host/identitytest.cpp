@@ -40,7 +40,7 @@ using namespace idroid;
 static int failures;
 
 // PhoneDisplay.WIDTHS, in app/src/dev/idroid/panel/PhoneDisplay.java.
-static const int kWidths[] = {320, 346, 360, 390, 406, 460, 520};
+static const int kWidths[] = {320, 346, 360, 390, 406, 420, 460, 520};
 
 // The mode PhoneDisplay makes for these points and scale on a panel of shortSide x longSide
 // (0 x 0: no panel known), as its constructor works it out.
@@ -84,8 +84,8 @@ int main() {
   path::set_root(dir);
 
   // Every width at both backing scales: the stock aspect (no panel), the Galaxy A56's
-  // 1080 x 2340 (19.5:9), a 20:9 phone and the 21:9 limit.
-  const int panels[][2] = {{0, 0}, {1080, 2340}, {1080, 2400}, {1080, 2520}};
+  // 1080 x 2340 (19.5:9), a 20:9 phone, Vivo X100 Pro's 1260 x 2800 (20:9), and the 21:9 limit.
+  const int panels[][2] = {{0, 0}, {1080, 2340}, {1080, 2400}, {1260, 2800}, {1080, 2520}};
   for (int points : kWidths)
     for (int scale = 2; scale <= 3; ++scale)
       for (const auto& p : panels) expect(phone_display(points, scale, p[0], p[1]), true);
@@ -98,6 +98,15 @@ int main() {
   if (!identity::configure_display("1080x2340@3") || identity::display_scale() != 3 ||
       identity::get().panel_width != 1080 || identity::get().panel_height != 2340) {
     fprintf(stderr, "FAIL 1080x2340@3 does not set the panel\n");
+    ++failures;
+  }
+  if (phone_display(420, 3, 1260, 2800) != "1260x2802@3") {
+    fprintf(stderr, "FAIL 420 pt on 1260 x 2800: %s\n", phone_display(420, 3, 1260, 2800).c_str());
+    ++failures;
+  }
+  if (!identity::configure_display("1260x2802@3") || identity::display_scale() != 3 ||
+      identity::get().panel_width != 1260 || identity::get().panel_height != 2802) {
+    fprintf(stderr, "FAIL 1260x2802@3 does not set the panel\n");
     ++failures;
   }
 

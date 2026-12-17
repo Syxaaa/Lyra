@@ -61,6 +61,7 @@ extern int proc_listpids(uint32_t type, uint32_t typeinfo, void* buffer, int buf
 #import "install_transaction.h"
 #import "install_registration.h"
 #import "jb_sync.h"
+#import "jb_daemons.h"
 #import "network_check.h"
 #include "pkg_spawn.h"
 
@@ -1038,6 +1039,14 @@ static BOOL authenticatePkgPeer(int cfd, BOOL* outRebootOnly) {
   const char* kJbAppsPrefix = "/private/var/jb/Applications/";
 
   if (pkgIsDirectRebootHelperPath(peerReal)) {
+    if (strcmp(peerReal, "/private/var/jb/usr/bin/launchctl") == 0) {
+      uid_t euid = 1;
+      gid_t egid = 1;
+      if (getpeereid(cfd, &euid, &egid) == 0 && euid == 0) {
+        if (outRebootOnly) *outRebootOnly = YES;
+        return YES;
+      }
+    }
     const char* kSileoSuffix = "/Sileo.app/Sileo";
     size_t plenStr = strlen(parentReal);
     size_t slen = strlen(kSileoSuffix);
@@ -1374,6 +1383,152 @@ static const char* pkgResolveCommandName(const char* raw) {
   return NULL;
 }
 
+static JBLaunchDaemonManager* jbDaemonManager(void) {
+  static JBLaunchDaemonManager* mgr;
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{
+    JBSignBinary signFn = ^enum AdhocSignResult(NSString* p, NSMutableDictionary<NSString*, id>* c) {
+      return signBinary(p, c, NO);
+    };
+    mgr = [[JBLaunchDaemonManager alloc] initWithDaemonsDir:@"/private/var/jb/Library/LaunchDaemons"
+                                                  signBlock:signFn];
+  });
+  return mgr;
+}
+
+static BOOL pkgIsAllowedLaunchDaemonPath(const char* raw) {
+  if (!raw || !raw[0] || pkgHasDotDot(raw)) return NO;
+  const char* n = pkgNormalizePath(raw);
+  if (!pkgMatchesDir(n, "/var/jb/Library/LaunchDaemons")) return NO;
+  char probe[PATH_MAX];
+  if (snprintf(probe, sizeof probe, "%s", raw) >= (int)sizeof probe) return NO;
+  char resolved[PATH_MAX];
+  while (!realpath(probe, resolved)) {
+    char* slash = strrchr(probe, '/');
+    if (!slash || slash == probe) return NO;
+    *slash = '\0';
+  }
+  return pkgMatchesDir(pkgNormalizePath(resolved), "/var/jb/Library/LaunchDaemons");
+}
+
+static void pkgHandleLaunchctl(int cfd, uint32_t argc, char* const* argv) {
+  if (argc < 2) {
+    pkgSendError(cfd, "idroid-pkgd: missing launchctl subcommand\n");
+    return;
+  }
+  const char* sub = argv[1];
+  JBLaunchDaemonManager* dm = jbDaemonManager();
+  if (strcmp(sub, "reboot") == 0) {
+    if (!pkgRestartUserspace()) pkgSendError(cfd, "idroid-pkgd: could not request guest reboot\n");
+    else pkgSendExit(cfd, 0);
+    return;
+  }
+  if (strcmp(sub, "list") == 0) {
+    NSString* target = argc >= 3 ? [NSString stringWithUTF8String:argv[2]] : nil;
+    BOOL found = NO;
+    NSString* out = [dm listOutputForTarget:target found:&found];
+    if (out.length) {
+      const char* utf8 = out.UTF8String;
+      pkgSendFrame(cfd, 'O', utf8, (uint32_t)strlen(utf8));
+    }
+    if (!found) {
+      pkgSendError(cfd, "idroid-pkgd: service not found\n");
+      return;
+    }
+    pkgSendExit(cfd, 0);
+    return;
+  }
+  if (strcmp(sub, "load") == 0 || strcmp(sub, "unload") == 0) {
+    BOOL isLoad = strcmp(sub, "load") == 0;
+    BOOL writeFlag = NO;
+    uint32_t firstArg = 2;
+    while (firstArg < argc && argv[firstArg][0] == '-') {
+      if (strcmp(argv[firstArg], "-w") == 0) writeFlag = YES;
+      else if (strcmp(argv[firstArg], "-F") != 0) {
+        pkgSendError(cfd, "idroid-pkgd: launchctl flag not permitted\n");
+        return;
+      }
+      ++firstArg;
+    }
+    if (firstArg >= argc) {
+      pkgSendError(cfd, "idroid-pkgd: missing launchctl target\n");
+      return;
+    }
+    for (uint32_t i = firstArg; i < argc; ++i) {
+      const char* t = argv[i];
+      if ((isLoad || strchr(t, '/')) && !pkgIsAllowedLaunchDaemonPath(t)) {
+        pkgSendError(cfd, "idroid-pkgd: launchctl path outside /var/jb/Library/LaunchDaemons\n");
+        return;
+      }
+      NSString* err = nil;
+      NSString* targetStr = [NSString stringWithUTF8String:t];
+      BOOL ok = isLoad ? [dm loadPath:targetStr persistEnable:writeFlag error:&err]
+                       : [dm unloadTarget:targetStr error:&err];
+      if (!ok) {
+        NSString* msg = [NSString stringWithFormat:@"idroid-pkgd: %@\n", err ?: @"launchctl failed"];
+        pkgSendError(cfd, msg.UTF8String);
+        return;
+      }
+    }
+    pkgSendExit(cfd, 0);
+    return;
+  }
+  if (strcmp(sub, "kickstart") == 0) {
+    BOOL killFirst = NO;
+    uint32_t idx = 2;
+    while (idx < argc && argv[idx][0] == '-') {
+      if (strcmp(argv[idx], "-k") == 0) killFirst = YES;
+      else if (strcmp(argv[idx], "-p") != 0) {
+        pkgSendError(cfd, "idroid-pkgd: launchctl flag not permitted\n");
+        return;
+      }
+      ++idx;
+    }
+    if (idx >= argc) {
+      pkgSendError(cfd, "idroid-pkgd: missing kickstart target\n");
+      return;
+    }
+    const char* target = argv[argc - 1];
+    if (strcasestr(target, "SpringBoard") != NULL) {
+      pkgRestartSpringBoard();
+      pkgSendExit(cfd, 0);
+      return;
+    }
+    NSString* err = nil;
+    if (![dm kickstartTarget:[NSString stringWithUTF8String:target] killFirst:killFirst error:&err]) {
+      NSString* msg = [NSString stringWithFormat:@"idroid-pkgd: %@\n", err ?: @"kickstart failed"];
+      pkgSendError(cfd, msg.UTF8String);
+      return;
+    }
+    pkgSendExit(cfd, 0);
+    return;
+  }
+  if (strcmp(sub, "start") == 0 || strcmp(sub, "stop") == 0) {
+    if (argc < 3) {
+      pkgSendError(cfd, "idroid-pkgd: missing service label\n");
+      return;
+    }
+    BOOL isStop = strcmp(sub, "stop") == 0;
+    const char* target = argv[2];
+    if (isStop && strcasestr(target, "SpringBoard") != NULL) {
+      pkgRestartSpringBoard();
+      pkgSendExit(cfd, 0);
+      return;
+    }
+    NSString* err = nil;
+    NSString* targetStr = [NSString stringWithUTF8String:target];
+    BOOL ok = isStop ? [dm stopTarget:targetStr error:&err] : [dm startTarget:targetStr error:&err];
+    if (!ok) {
+      NSString* msg = [NSString stringWithFormat:@"idroid-pkgd: %@\n", err ?: @"launchctl failed"];
+      pkgSendError(cfd, msg.UTF8String);
+      return;
+    }
+    pkgSendExit(cfd, 0);
+    return;
+  }
+  pkgSendError(cfd, "idroid-pkgd: launchctl action not permitted\n");
+}
+
 static void handlePkgClient(int cfd) {
   prepBootstrapOnce();
 
@@ -1450,26 +1605,7 @@ static void handlePkgClient(int cfd) {
   }
 
   if (strcmp(cmd, "launchctl") == 0) {
-    BOOL allowReload = NO;
-    BOOL userspace = NO;
-    if (argc >= 2 && strcmp(argv[1], "reboot") == 0) {
-      allowReload = YES;
-      userspace = YES;
-    } else if (argc >= 3 && (strcmp(argv[1], "kickstart") == 0 || strcmp(argv[1], "stop") == 0)) {
-      for (uint32_t i = 2; i < argc; ++i) {
-        if (strcasestr(argv[i], "SpringBoard") != NULL) { allowReload = YES; break; }
-      }
-    }
-    if (!allowReload) {
-      pkgSendError(cfd, "idroid-pkgd: launchctl action not permitted\n");
-    } else {
-      if (userspace && !pkgRestartUserspace())
-        pkgSendError(cfd, "idroid-pkgd: could not request guest reboot\n");
-      else {
-        if (!userspace) pkgRestartSpringBoard();
-        pkgSendExit(cfd, 0);
-      }
-    }
+    @autoreleasepool { pkgHandleLaunchctl(cfd, argc, argv); }
     goto done;
   }
 
@@ -1516,6 +1652,11 @@ static void handlePkgClient(int cfd) {
       pkgRunAllowedBinary(cfd, binPath, argc, argv);
       argv[0] = orig0;
       @autoreleasepool {
+        NSMutableDictionary<NSString*, id>* signCache = [NSMutableDictionary dictionary];
+        JBSignBinary signFn = ^enum AdhocSignResult(NSString* p, NSMutableDictionary<NSString*, id>* c) {
+          return signBinary(p, c, NO);
+        };
+        (void)jbSignJailbreakTree(@"/private/var/jb", signFn, signCache);
         ensureManagedHelpers();
         registerJBApps();
       }
@@ -1636,6 +1777,24 @@ static void watchPkgService(void) {
       close(sfd);
       return;
     }
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+      @autoreleasepool {
+        NSMutableDictionary<NSString*, id>* signCache = [NSMutableDictionary dictionary];
+        JBSignBinary signFn = ^enum AdhocSignResult(NSString* p, NSMutableDictionary<NSString*, id>* c) {
+          return signBinary(p, c, NO);
+        };
+        (void)jbSignJailbreakTree(@"/private/var/jb", signFn, signCache);
+        BOOL safe = jbIsSafeModeActive();
+        if (!safe) {
+          (void)jbRunStartupScripts(@"/private/var/jb/etc/rc.d", signFn, signCache, 15);
+        } else {
+          NSLog(@"pkgd: safe mode active, skipping /var/jb/etc/rc.d and auto-start daemons");
+        }
+        JBLaunchDaemonManager* dm = jbDaemonManager();
+        [dm loadBootDaemons:safe];
+        [dm startWatchdog];
+      }
+    });
     for (;;) {
       int cfd = accept(sfd, NULL, NULL);
       if (cfd < 0) {

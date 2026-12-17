@@ -1,26 +1,26 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-package dev.idroid.panel;
+package dev.lyra.panel;
 
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
 
 public class UpdateFeedTest {
-    private static final String NOTES = "<p>Built from main at <a href=\"https://github.com/tiann/iDroid/commit/b8ea481\">b8ea481</a>."
+    private static final String NOTES = "<p>Built from main at <a href=\"https://github.com/Syxaaa/Lyra/commit/b8ea481\">b8ea481</a>."
             + " Published without being tested.</p>\n<hr>\n"
-            + "<p>由 main 的 <a href=\"https://github.com/tiann/iDroid/commit/b8ea481\">b8ea481</a> 构建，未经测试。</p>\n"
+            + "<p>由 main 的 <a href=\"https://github.com/Syxaaa/Lyra/commit/b8ea481\">b8ea481</a> 构建，未经测试。</p>\n"
             + "<ul>\n<li>\n<a href=\"#2559\">#2559</a> gpu: blurs\n</li>\n<li>第二个条目</li>\n</ul>";
 
     public static void main(String[] args) throws Exception {
         String feed = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
                 + "<feed xmlns=\"http://www.w3c.org/2005/Atom\" xmlns:media=\"http://search.yahoo.com/mrss/\">\n"
-                + "  <link type=\"text/html\" rel=\"alternate\" href=\"https://github.com/tiann/iDroid\"/>\n"
-                + "  <link type=\"application/atom+xml\" rel=\"self\" href=\"https://github.com/tiann/iDroid/releases.atom\"/>\n"
-                + "  <title>Release notes from iDroid</title>\n  <updated>2026-12-16T09:54:22Z</updated>\n"
+                + "  <link type=\"text/html\" rel=\"alternate\" href=\"https://github.com/Syxaaa/Lyra\"/>\n"
+                + "  <link type=\"application/atom+xml\" rel=\"self\" href=\"https://github.com/Syxaaa/Lyra/releases.atom\"/>\n"
+                + "  <title>Release notes from Lyra</title>\n  <updated>2026-12-16T09:54:22Z</updated>\n"
                 + "  <id>tag:github.com,2008:Repository/1489890511/iDroid</id>\n"
-                + entry(UpdateSite.BETA_TAG, "iDroid beta 0.9-86-gb8ea481", NOTES)
-                + entry("v0.9", "iDroid 0.9", "<p>Only English &amp; &lt;b&gt;bold&lt;/b&gt;.</p><ul><li>One</li><li>Two</li></ul>")
-                + entry("v0.8", "iDroid 0.8", "")
+                + entry(UpdateSite.BETA_TAG, "Lyra beta 0.9-86-gb8ea481", NOTES)
+                + entry("v0.9", "Lyra 0.9", "<p>Only English &amp; &lt;b&gt;bold&lt;/b&gt;.</p><ul><li>One</li><li>Two</li></ul>")
+                + entry("v0.8", "Lyra 0.8", "")
                 + "</feed>\n";
         UpdateFeed read = UpdateFeed.read(new ByteArrayInputStream(feed.getBytes(StandardCharsets.UTF_8)));
 

@@ -325,8 +325,8 @@ jobs:
           # Every part is in it: build-apk.sh only warns about a missing one.
           if grep '^build-apk.sh: no' build/apk.log; then exit 1; fi
           echo "version=$(sed -n 's/^build-apk.sh: version \([^ ]*\) .*/\1/p' build/apk.log)" >> "$GITHUB_OUTPUT"
-          NAME=iDroid-${GITHUB_REF_NAME//\//-}
-          [[ "$GITHUB_REF" == refs/tags/* ]] || NAME=iDroid-$(git rev-parse --short HEAD)
+          NAME=Lyra-${GITHUB_REF_NAME//\//-}
+          [[ "$GITHUB_REF" == refs/tags/* ]] || NAME=Lyra-$(git rev-parse --short HEAD)
           mkdir -p out && cp build/apk/idroid.apk "out/$NAME.apk"
           (cd out && sha256sum "$NAME.apk" | tee "$NAME.apk.sha256")
           echo "NAME=$NAME" >> "$GITHUB_ENV"
@@ -336,7 +336,7 @@ jobs:
           CP="build/apk/classes:$ANDROID_HOME/platforms/android-37.0/android.jar"
           mkdir -p build/gpu-tests
           javac --release 8 -Xlint:-options -cp "$CP" -d build/gpu-tests tests/android/GpuDriverTest.java
-          java -cp "build/gpu-tests:$CP" dev.idroid.panel.GpuDriverTest
+          java -cp "build/gpu-tests:$CP" dev.lyra.panel.GpuDriverTest
 
       - uses: actions/upload-artifact@v7
         with:
@@ -357,7 +357,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v8
         with:
-          pattern: iDroid-*   # the APK's, not ios's parts
+          pattern: Lyra-*   # the APK's, not ios's parts
           path: out
           merge-multiple: true
       # A release this job publishes raises no release event (GitHub starts no workflow for
@@ -372,7 +372,7 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" out/*.apk --clobber
           else
-            gh release create "$TAG" out/*.apk --title "iDroid ${TAG#v}" --latest --generate-notes \
+            gh release create "$TAG" out/*.apk --title "Lyra ${TAG#v}" --latest --generate-notes \
               --verify-tag
             gh workflow run issues.yml --ref "${{ github.event.repository.default_branch }}" -f release_tag="$TAG" \
               || echo "::warning::could not start the Issues workflow for $TAG"
@@ -392,7 +392,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v8
         with:
-          pattern: iDroid-*   # the APK's, not ios's parts
+          pattern: Lyra-*   # the APK's, not ios's parts
           path: out
           merge-multiple: true
       - name: Beta
@@ -405,8 +405,8 @@ jobs:
           TAG=beta
           [ -n "$VERSION" ]
           mkdir beta
-          mv out/*.apk beta/iDroid-beta.apk
-          (cd beta && sha256sum iDroid-beta.apk | tee iDroid-beta.apk.sha256)
+          mv out/*.apk beta/Lyra-beta.apk
+          (cd beta && sha256sum Lyra-beta.apk | tee Lyra-beta.apk.sha256)
           SHORT=${GITHUB_SHA:0:7}
           LATEST=$(gh release view --json tagName --jq .tagName 2>/dev/null || true)
           LOG=""
@@ -440,9 +440,9 @@ jobs:
             gh api "repos/$GH_REPO/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA" >/dev/null
           fi
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" beta/iDroid-beta.apk beta/iDroid-beta.apk.sha256 --clobber
-            gh release edit "$TAG" --prerelease --latest=false --title "iDroid beta $VERSION" --notes-file notes.md
+            gh release upload "$TAG" beta/Lyra-beta.apk beta/Lyra-beta.apk.sha256 --clobber
+            gh release edit "$TAG" --prerelease --latest=false --title "Lyra beta $VERSION" --notes-file notes.md
           else
-            gh release create "$TAG" beta/iDroid-beta.apk beta/iDroid-beta.apk.sha256 --verify-tag \
-              --prerelease --latest=false --title "iDroid beta $VERSION" --notes-file notes.md
+            gh release create "$TAG" beta/Lyra-beta.apk beta/Lyra-beta.apk.sha256 --verify-tag \
+              --prerelease --latest=false --title "Lyra beta $VERSION" --notes-file notes.md
           fi

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-package dev.idroid.panel;
+package dev.lyra.panel;
 
 public final class PhoneDisplayTest {
     public static void main(String[] args) throws Exception {
@@ -32,6 +32,15 @@ public final class PhoneDisplayTest {
         if (!new PhoneDisplay(406, 2).spec().equals("812x1756@2")) throw new AssertionError();
         if (!new PhoneDisplay(406, 3, false, 1220, 2712).spec().equals("1218x2706@3"))
             throw new AssertionError("406 pt on a tall phone");
+        if (!new PhoneDisplay(420, 3).spec().equals("1260x2724@3")) throw new AssertionError();
+        if (!new PhoneDisplay(420, 2).spec().equals("840x1816@2")) throw new AssertionError();
+        // A 1260 x 2800 panel (Vivo X100 Pro): 420 pt at 3x is native within 1-point even rounding.
+        PhoneDisplay x100 = new PhoneDisplay(420, 3, false, 1260, 2800);
+        if (!x100.spec().equals("1260x2802@3") || !x100.nativeFit()) throw new AssertionError(x100.spec());
+        if (new PhoneDisplay(390, 3, false, 1260, 2800).nativeFit())
+            throw new AssertionError("390 pt is not native on 1260x2800");
+        if (PhoneDisplay.defaultWidth(1260) != 420 || PhoneDisplay.defaultWidth(1080) != 390)
+            throw new AssertionError("defaultWidth");
         // A 1080 x 2340 panel (Galaxy A56): 360 pt at 3x is its own pixels, 390 pt draws more.
         PhoneDisplay a56 = new PhoneDisplay(360, 3, false, 1080, 2340);
         if (!a56.spec().equals("1080x2340@3") || !a56.nativeFit()) throw new AssertionError(a56.spec());
@@ -40,7 +49,7 @@ public final class PhoneDisplayTest {
         if (new PhoneDisplay(360, 3).nativeFit()) throw new AssertionError("no panel, no native fit");
         // ikernel refuses a --phone-display width it does not know, and iOS does not boot: these
         // are the widths kernel/identity.cpp accepts and tests/host/identitytest.cpp checks.
-        if (!java.util.Arrays.equals(PhoneDisplay.WIDTHS, new int[] {320, 346, 360, 390, 406, 460, 520}))
+        if (!java.util.Arrays.equals(PhoneDisplay.WIDTHS, new int[] {320, 346, 360, 390, 406, 420, 460, 520}))
             throw new AssertionError("PhoneDisplay.WIDTHS changed: change kernel/identity.cpp too");
         checkNativeRim();
         PhoneDisplay stock = new PhoneDisplay(390, 3);

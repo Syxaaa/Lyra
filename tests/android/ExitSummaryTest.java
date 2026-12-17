@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-package dev.idroid.panel;
+package dev.lyra.panel;
 
 public class ExitSummaryTest {
     public static void main(String[] args) {

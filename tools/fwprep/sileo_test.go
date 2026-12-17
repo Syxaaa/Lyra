@@ -90,21 +90,35 @@ func sileoFixture(t *testing.T) (string, []sileoInput) {
 	zw.Write(bootstrap)
 	zw.Close()
 
-	control := makeTar(t, []tarEntry{
+	sileoControl := makeTar(t, []tarEntry{
 		{name: "./control", kind: tar.TypeReg, mode: 0644, body: "Package: org.coolstar.sileo\nVersion: 2.5.1\n"},
 	})
-	data := makeTar(t, []tarEntry{
+	sileoData := makeTar(t, []tarEntry{
 		{name: "./var/jb/Applications/", kind: tar.TypeDir, mode: 0755},
 		{name: "./var/jb/Applications/Sileo.app/Sileo", kind: tar.TypeReg, mode: 0755, body: "odd"},
 	})
-	deb := makeDeb(map[string][]byte{
+	sileoDeb := makeDeb(map[string][]byte{
 		"debian-binary":  []byte("2.0\n"),
-		"control.tar.xz": makeXZ(t, control),
-		"data.tar.xz":    makeXZ(t, data),
+		"control.tar.xz": makeXZ(t, sileoControl),
+		"data.tar.xz":    makeXZ(t, sileoData),
+	}, []string{"debian-binary", "control.tar.xz", "data.tar.xz"})
+
+	ellekitControl := makeTar(t, []tarEntry{
+		{name: "./control", kind: tar.TypeReg, mode: 0644, body: "Package: ellekit\nVersion: 1.2\nProvides: mobilesubstrate (= 99)\n"},
+	})
+	ellekitData := makeTar(t, []tarEntry{
+		{name: "./var/jb/usr/lib/ellekit/", kind: tar.TypeDir, mode: 0755},
+		{name: "./var/jb/usr/lib/ellekit/libinjector.dylib", kind: tar.TypeReg, mode: 0755, body: "ek"},
+		{name: "./var/jb/usr/lib/TweakInject.dylib", kind: tar.TypeSymlink, mode: 0777, link: "/var/jb/usr/lib/ellekit/libinjector.dylib"},
+	})
+	ellekitDeb := makeDeb(map[string][]byte{
+		"debian-binary":  []byte("2.0\n"),
+		"control.tar.xz": makeXZ(t, ellekitControl),
+		"data.tar.xz":    makeXZ(t, ellekitData),
 	}, []string{"debian-binary", "control.tar.xz", "data.tar.xz"})
 
 	var inputs []sileoInput
-	for i, body := range [][]byte{zst.Bytes(), deb} {
+	for i, body := range [][]byte{zst.Bytes(), sileoDeb, ellekitDeb} {
 		sum := sha256.Sum256(body)
 		in := sileoInput{name: sileoInputs[i].name, size: int64(len(body)), sha256: hex.EncodeToString(sum[:]), url: "https://example.invalid/"}
 		if err := os.WriteFile(filepath.Join(dir, in.name), body, 0644); err != nil {
@@ -140,14 +154,19 @@ func TestSileoTar(t *testing.T) {
 		}
 	}
 	for name, want := range map[string]string{
-		"usr/bin/dash":                 "dash",
-		"bin/sh":                       "/var/jb/usr/bin/dash",
-		"Applications/Sileo.app/Sileo": "odd",
+		"usr/bin/dash":                      "dash",
+		"bin/sh":                            "/var/jb/usr/bin/dash",
+		"Applications/Sileo.app/Sileo":      "odd",
+		"usr/lib/ellekit/libinjector.dylib": "ek",
+		"usr/lib/TweakInject.dylib":         "/var/jb/usr/lib/ellekit/libinjector.dylib",
 		"Library/dpkg/status": "Package: launchctl\nVersion: 99:1.2.0-idroid\nStatus: hold ok installed\n\n" +
 			"Package: dpkg\nStatus: install ok installed\n\n" +
-			"Package: org.coolstar.sileo\nStatus: install ok installed\nVersion: 2.5.1\n",
+			"Package: org.coolstar.sileo\nStatus: install ok installed\nVersion: 2.5.1\n\n" +
+			"Package: ellekit\nStatus: install ok installed\nVersion: 1.2\nProvides: mobilesubstrate (= 99)\n",
 		"Library/dpkg/info/org.coolstar.sileo.list": "/var\n/var/jb\n/var/jb/Applications\n" +
 			"/var/jb/Applications/Sileo.app/Sileo\n",
+		"Library/dpkg/info/ellekit.list": "/var\n/var/jb\n/var/jb/usr/lib/ellekit\n" +
+			"/var/jb/usr/lib/ellekit/libinjector.dylib\n/var/jb/usr/lib/TweakInject.dylib\n",
 	} {
 		if got[name] != want {
 			t.Errorf("%s = %q, want %q", name, got[name], want)
@@ -168,16 +187,18 @@ func TestSileoTar(t *testing.T) {
 }
 
 func TestSileoTarRefusesOtherFiles(t *testing.T) {
-	dir, inputs := sileoFixture(t)
-	path := filepath.Join(dir, inputs[1].name)
-	raw, _ := os.ReadFile(path)
-	raw[len(raw)-1] ^= 1
-	os.WriteFile(path, raw, 0644)
-	var out bytes.Buffer
-	if err := sileoTar(dir, inputs, &out); err == nil {
-		t.Fatal("a changed package was accepted")
-	}
-	if out.Len() != 0 {
-		t.Fatalf("%d bytes written before the check", out.Len())
+	for idx := 1; idx < 3; idx++ {
+		dir, inputs := sileoFixture(t)
+		path := filepath.Join(dir, inputs[idx].name)
+		raw, _ := os.ReadFile(path)
+		raw[len(raw)-1] ^= 1
+		os.WriteFile(path, raw, 0644)
+		var out bytes.Buffer
+		if err := sileoTar(dir, inputs, &out); err == nil {
+			t.Fatalf("a changed package [%d] was accepted", idx)
+		}
+		if out.Len() != 0 {
+			t.Fatalf("%d bytes written before the check [%d]", out.Len(), idx)
+		}
 	}
 }

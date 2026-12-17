@@ -1,30 +1,26 @@
 <p align="center">
-  <img src="assets/idroid-logo.svg" alt="iDroid" width="96" height="96">
+  <img src="assets/lyra-logo.svg" alt="Lyra" width="96" height="96">
 </p>
 
-<h1 align="center">iDroid</h1>
+<h1 align="center">Lyra</h1>
 
 <p align="center">
-  Run unmodified iOS natively on Android, inside an ordinary app.<br>
-  No flashing. No root. No CPU emulation.
+  Fork of <a href="https://github.com/tiann/iDroid">tiann/iDroid</a> optimized for <strong>Vivo X100 Pro (Dimensity 9300 / OriginOS 7)</strong> with out-of-the-box rootless jailbreak.<br>
+  Run unmodified iOS natively on Android, inside an ordinary app — no flashing, no Android root, no CPU emulation.
 </p>
 
 <p align="center">
-  <a href="https://idroid.run/">Website</a> ·
-  <a href="https://github.com/tiann/iDroid/releases/latest">Download APK</a> ·
-  <a href="https://youtube.com/shorts/Af5EwiU-crM">Demo Video</a> ·
-  <a href="KNOWN-ISSUES.md">Known Issues</a> ·
-  <a href="https://github.com/tiann/iDroid/discussions">Discussions</a>
+  <a href="https://github.com/tiann/iDroid">Upstream iDroid</a> ·
+  <a href="KNOWN-ISSUES.md">Known Issues</a>
 </p>
 
 ---
 
-iDroid runs an unmodified iOS system on Android — up to the Home Screen and apps — natively
-on your phone's arm64 CPU, inside an ordinary app, without root or flashing. There is no CPU
-emulation and no hypervisor: a small program, `ikernel`, stands in for Apple's XNU kernel.
+Lyra (`dev.lyra.panel`) is an independent fork of `iDroid` tailored for the Vivo X100 Pro (`V2324A`) running OriginOS 7, including full-floor Mali-G720-Immortalis MC12 (`v1.r44p1`) Metal-on-Vulkan acceleration (`shaderInt64` unlocked without 1.1→1.3 command emulation), native `420 pt` (`1260×2802@3`) 1.5K display fitting, OriginOS 7 RichTap haptics support, and an out-of-the-box Procursus + Sileo + ElleKit rootless jailbreak with LaunchDaemon supervision.
 
-> **Work in progress.** Expect rough edges and missing features. iDroid contains no Apple
-> software: the app downloads the firmware directly from Apple's servers onto your device.
+> **Work in progress.** Expect rough edges and missing features. Lyra contains no Apple
+> software and no jailbreak binaries: iOS firmware is downloaded from Apple's servers, and
+> Procursus/Sileo/ElleKit are fetched from their upstream projects onto your device.
 
 ## Demo
 
@@ -162,33 +158,31 @@ Want to build iDroid from source, inspect how it works, or contribute?
 
 ## Legal
 
-iDroid is an independent project, not affiliated with or endorsed by Apple or Google.
-iOS and iPhone are trademarks of Apple Inc.; Android is a trademark of Google LLC.
+Lyra and upstream iDroid are independent open-source projects, not affiliated with or endorsed
+by Apple or Google. iOS and iPhone are trademarks of Apple Inc.; Android is a trademark of
+Google LLC.
 
-This repository contains no firmware and no code of Apple's. `kernel/gen/` holds names of
-system calls and MIG routines taken from the tables in Apple's open-source XNU;
+This repository contains no firmware, no jailbreak binaries, and no code of Apple's. `kernel/gen/`
+holds names of system calls and MIG routines taken from the tables in Apple's open-source XNU;
 `gpu/bundle/compat/` declares a few calls and records as those sources give them, and names
 one class of the firmware's IOGPU framework, for the link.
 
-The Android robot in the app's icon and boot picture is reproduced or modified from work
-created and shared by Google and used according to terms described in the
-[Creative Commons 3.0 Attribution License](https://creativecommons.org/licenses/by/3.0/).
-The apple is the project's own drawing.
+The Lyra orbital harp and Vega emblem (`tools/gen_logo.py`, `assets/lyra-*.svg`, `BootAnimation.java`)
+were created specifically for this fork to satisfy [TRADEMARKS.md](TRADEMARKS.md).
 
 ## License
 
-Copyright (C) 2026 the iDroid authors (each commit's author, in the git history).
+Copyright (C) 2026 the iDroid and Lyra contributors (each commit's author, in the git history).
 
-iDroid is free software: you can redistribute it and/or modify it under the terms of the
-GNU General Public License as published by the Free Software Foundation, either version 3
+Lyra (forked from iDroid) is free software: you can redistribute it and/or modify it under the
+terms of the GNU General Public License as published by the Free Software Foundation, either version 3
 of the License, or (at your option) any later version ([LICENSE](LICENSE)). It is
 distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the
 implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. Each source file
 names its license on its first line (`SPDX-License-Identifier`).
 
-As section 7(e) of the GPL allows, the license grants no rights under trademark law to the
-name "iDroid" or to the project's picture: a changed version takes a name and an icon of its
-own ([TRADEMARKS.md](TRADEMARKS.md)).
+As section 7(e) of the GPL allows, the license grants no rights under trademark law to
+upstream iDroid trademarks ([TRADEMARKS.md](TRADEMARKS.md)).
 
 Other people's work in the repository and in the app stays under its own license:
 

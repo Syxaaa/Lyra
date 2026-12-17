@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-256 -256 512 512" width="512" height="512" role="img" aria-label="Lyra: an orbital lyre emblem crowned by Vega">
+<!-- Written by tools/gen_logo.py. -->
+<title>Lyra: an orbital lyre emblem crowned by Vega</title>
+<rect x="-256" y="-256" width="512" height="512" rx="112" fill="#000000"/>
+<g transform="translate(0 55.35) scale(1.46)">
+<path stroke="#3DDC84" stroke-width="10.5" stroke-linecap="round" stroke-linejoin="round" fill="none" d="M57.87,-112.07A94,94 0 0 1 29.05,51.4M-57.87,36.07A94,94 0 0 1 -29.05,-127.4"/>
+<path stroke="#3DDC84" stroke-width="11" stroke-linecap="round" stroke-linejoin="round" fill="none" d="M-42,-74C-60,-52 -62,-16 -52,6C-42,28 -22,36 0,36C22,36 42,28 52,6C62,-16 60,-52 42,-74"/>
+<path stroke="#86EFAC" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" fill="none" d="M-40,-60Q0,-52 40,-60M-20,-56L-20,14M0,-55L0,18M20,-56L20,14M-26,14Q0,24 26,14"/>
+<path fill="#F5F5F7" d="M-46.2,-74A6.2,6.2 0 1 0 -33.8,-74A6.2,6.2 0 1 0 -46.2,-74ZM33.8,-74A6.2,6.2 0 1 0 46.2,-74A6.2,6.2 0 1 0 33.8,-74ZM-27.2,-2A5.2,5.2 0 1 0 -16.8,-2A5.2,5.2 0 1 0 -27.2,-2ZM16.8,-2A5.2,5.2 0 1 0 27.2,-2A5.2,5.2 0 1 0 16.8,-2Z"/>
+<path fill="#F5F5F7" d="M0,-130L5,-111L24,-106L5,-101L0,-82L-5,-101L-24,-106L-5,-111Z"/>
+</g>
+</svg>
